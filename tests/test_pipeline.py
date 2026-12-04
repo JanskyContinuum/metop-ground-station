@@ -201,3 +201,20 @@ def test_diagnostic_stop_is_latched(config):
     with pytest.raises(InterruptedError):
         diagnostic.run("jog")
     assert rotor.stopped
+
+
+@pytest.mark.parametrize("mode", ["record", "track"])
+def test_offset_tracking_pipeline_and_hydra_metadata(config, quick_pass, mode):
+    config.rotor.elevation_offset_deg = 25.64
+    config.sdr.driver, config.sdr.biastee = "hydrasdr", True
+    observer = observation(config)
+    observer.rotor.set_position = Mock(wraps=observer.rotor.set_position)
+    observer.execute(replace(quick_pass, mode=mode), threading.Event(), lambda _: None)
+    commanded = [call.args[1] for call in observer.rotor.set_position.call_args_list]
+    assert commanded[:-1] == pytest.approx([54.36] * (len(commanded) - 1))
+    assert commanded[-1] == 50  # Mechanical parking target, no second correction.
+    if mode == "record":
+        metadata = scan_gallery(config.gallery_dir)[0]
+        assert metadata["sdr_driver"] == "hydrasdr"
+        assert metadata["biastee"] is True
+        assert metadata["antenna_elevation_offset_deg"] == 25.64

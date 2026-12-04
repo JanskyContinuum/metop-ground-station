@@ -52,7 +52,7 @@ def main():
         if el < config.gt.safe_elevation_deg or not mask.visible(az, el):
             raise ValueError("G/T pointing below safe elevation or local visibility mask")
         motion_attempted = True
-        rotor.wait_for_position(rotor.set_position(az, el), stop)
+        rotor.wait_for_position(rotor.set_sky_position(az, el), stop)
         if stop.wait(config.gt.settle_seconds):
             raise InterruptedError("G/T cancelled")
 
@@ -78,7 +78,7 @@ def main():
                         point(sun)
                     start_sun = datetime.now(UTC)
                     p_sun = receiver.mean_power(args.seconds, stop)
-                    measured_sun = rotor.get_position()
+                    measured_sun = rotor.get_sky_position()
                     cold = (
                         tuple(args.cold)
                         if args.cold
@@ -101,7 +101,8 @@ def main():
                             "measurement_utc": start_sun.isoformat(),
                             "cold_measurement_utc": start_cold.isoformat(),
                             "sun_position": measured_sun,
-                            "cold_position": rotor.get_position(),
+                            "cold_position": rotor.get_sky_position(),
+                            "antenna_elevation_offset_deg": config.rotor.elevation_offset_deg,
                             "wesis": flux.metadata(config.sdr.center_frequency_hz),
                             "sdr": config.sdr.model_dump(),
                             "actual_sample_rate_hz": receiver.actual_rate,

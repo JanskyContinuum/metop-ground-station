@@ -1,5 +1,6 @@
 {% extends 'base.html' %}{% block content %}
 <p class="eyebrow">STATION OVERVIEW</p><h1>Reception control</h1>
+<p>{{ config.sdr.label }} · Bias-T {{ 'ON' if config.sdr.biastee else 'OFF' }} during SDR use · Antenna offset {{ config.rotor.elevation_offset_deg }}° · <a href="/hardware">Receiver settings</a></p>
 <div class="cards"><section><h2>Station state</h2><strong class="state">{{ status.state }}</strong>
 {% if status.active %}<p>Running: {{ status.active.satellite }} · {{ status.active.mode_label }} · {{ status.active.aos|localtime }}</p>{% endif %}
 {% if status.error %}<p class="error">{{ status.error }}</p>{% endif %}

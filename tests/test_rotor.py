@@ -2,6 +2,7 @@ import io
 
 import pytest
 
+from groundstation.hardware.mocks import MockRotor
 from groundstation.hardware.rotor import RotorController, legal_azimuth, validate_elevation
 
 
@@ -83,3 +84,39 @@ def test_rotctld_reads_separate_lines_and_exact_ack(config, monkeypatch):
     assert sent[-1] == b"P -10.000 60.000\n"
     with pytest.raises(RuntimeError):
         rotor.stop()
+
+
+def test_offset_converts_sky_to_mechanical_without_changing_park(config):
+    config.rotor.elevation_offset_deg = 25.64
+    rotor = MockRotor(config.rotor)
+    assert rotor.set_sky_position(240, 80) == pytest.approx((-120, 54.36))
+    assert rotor.get_sky_position() == pytest.approx((-120, 80))
+    rotor.park()
+    assert rotor.get_position() == (0, 50)
+
+
+def test_offset_cannot_bypass_mechanical_floor_or_sector(config):
+    config.rotor.elevation_offset_deg = 25.64
+    rotor = MockRotor(config.rotor)
+    with pytest.raises(ValueError, match="mechanical range"):
+        rotor.set_sky_position(240, 65)
+    config.rotor.elevation_min_deg = 0
+    with pytest.raises(ValueError, match="clearance"):
+        rotor.set_sky_position(200, 35)
+    rotor.set_sky_position(200, 36)
+
+
+def test_real_rotor_command_uses_offset_once(config, monkeypatch):
+    config.rotor.elevation_offset_deg = 25.64
+    config.rotor.limits_confirmed = True
+    rotor = RotorController(config.rotor)
+    sent = []
+
+    def request(command, lines=1):
+        sent.append(command)
+        return ["240", "54.36"] if command == "p" else ["RPRT 0"]
+
+    monkeypatch.setattr(rotor, "_request", request)
+    target = rotor.set_sky_position(240, 80)
+    assert target == pytest.approx((240, 54.36))
+    assert sent[-1] == "P 240.000 54.360"

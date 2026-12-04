@@ -40,7 +40,11 @@ class MockSDR:
 
     def info(self):
         return dict(
-            hardware={"device": "SIMULATED RSP1B"},
+            hardware={"device": f"SIMULATED {self.config.label}"},
+            driver=self.config.driver,
+            receiver=self.config.label,
+            biastee_requested=self.config.biastee,
+            biastee_driver_readback=self.config.biastee,
             requested_sample_rate_hz=self.config.sample_rate_hz,
             actual_sample_rate_hz=self.actual_rate,
         )

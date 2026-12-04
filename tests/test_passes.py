@@ -103,3 +103,19 @@ def test_mechanical_sector_is_used_by_prediction(config):
         config.rotor,
         1,
     )
+
+
+def test_prediction_checks_corrected_mechanical_elevation(config):
+    config.rotor.elevation_offset_deg = 25.64
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    points = [(240, 60), (240, 75.64), (240, 80), (240, 75)]
+    windows = visibility_windows(
+        start,
+        start + timedelta(seconds=3),
+        lambda t: points[int((t - start).total_seconds())],
+        HorizonMask([(0, 50)]),
+        config.rotor,
+        1,
+        config.tracking_limits,
+    )
+    assert windows == ((start + timedelta(seconds=1), start + timedelta(seconds=2)),)

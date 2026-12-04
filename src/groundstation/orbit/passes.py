@@ -55,7 +55,7 @@ class Pass:
     def position(self, when, station):
         if self.mock:
             fraction = (when - self.aos).total_seconds() / self.duration
-            return 240 + 20 * fraction, 65.0
+            return 240 + 20 * fraction, 80.0
         az, el = self.orbital.get_observer_look(
             orbital_time(when),
             station.longitude_deg,
@@ -72,13 +72,17 @@ def visibility_windows(aos, los, position, mask, rotor, step, tracking_limits=No
     for i in range(count + 1):
         when = min(aos + timedelta(seconds=i * step), los)
         az, el = position(when)
-        visible = mask.visible(az, el) and rotor.elevation_min_deg <= el <= rotor.elevation_max_deg
+        visible = mask.visible(az, el)
         # Test equivalent azimuths without opening a rotor connection.
-        from groundstation.hardware.rotor import legal_azimuth, validate_elevation
+        from groundstation.hardware.rotor import (
+            legal_azimuth,
+            sky_to_rotor_elevation,
+            validate_elevation,
+        )
 
         try:
             legal_azimuth(az, 0, rotor)
-            validate_elevation(az, el, rotor)
+            validate_elevation(az, sky_to_rotor_elevation(el, rotor), rotor)
         except ValueError:
             visible = False
         stop_reached = tracking_limits and started and not tracking_limits.can_continue(el)
@@ -149,6 +153,6 @@ def mock_passes(now=None):
         start = now + timedelta(seconds=seconds)
         end = start + timedelta(seconds=8)
         result.append(
-            Pass("METOP-C", start, end, start + (end - start) / 2, 65, ((start, end),), mock=True)
+            Pass("METOP-C", start, end, start + (end - start) / 2, 80, ((start, end),), mock=True)
         )
     return result

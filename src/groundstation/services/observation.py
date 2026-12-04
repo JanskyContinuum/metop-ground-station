@@ -21,6 +21,8 @@ class Observation:
             hardware_lock,
         )
         self.motion_guard = threading.Lock()
+        self.time_check = None
+        self.preflight = None
 
     def emergency_stop(self, stop):
         # Set cancellation before serializing with motion, preventing a late P after STOP.
@@ -32,7 +34,9 @@ class Observation:
         with self.motion_guard:
             if stop.is_set():
                 raise InterruptedError("Observation stopped")
-            return self.rotor.set_position(az, el)
+            if self.time_check:
+                self.time_check()
+            return self.rotor.set_sky_position(az, el)
 
     def _start_position(self, selected, when):
         az, el = selected.position(when, self.config.station)
@@ -56,6 +60,8 @@ class Observation:
         self._point(*self._start_position(selected, utcnow()), stop)
 
     def execute(self, selected, stop, state):
+        if self.preflight:
+            self.preflight(selected)
         if selected.mode == "track":
             return self.track_only(selected, stop, state)
         if selected.mode != "record":
@@ -127,6 +133,8 @@ class Observation:
                     raise errors[0]
                 if stop.is_set():
                     raise InterruptedError("Observation stopped; raw retained")
+                if self.time_check:
+                    self.time_check()
                 with self.motion_guard:
                     if stop.is_set():
                         raise InterruptedError("Observation stopped")
@@ -150,6 +158,8 @@ class Observation:
                     gain=config.sdr.gain,
                     agc=config.sdr.agc,
                     biastee=config.sdr.biastee,
+                    sdr_driver=config.sdr.driver,
+                    antenna_elevation_offset_deg=config.rotor.elevation_offset_deg,
                     pipeline=config.satdump.pipeline,
                     tle_epoch=selected.tle_epoch,
                     source_image=source.relative_to(products).as_posix(),
@@ -197,6 +207,8 @@ class Observation:
                     )
                 if stop.is_set():
                     raise InterruptedError("Tracking stopped")
+                if self.time_check:
+                    self.time_check()
                 with self.motion_guard:
                     if stop.is_set():
                         raise InterruptedError("Tracking stopped")

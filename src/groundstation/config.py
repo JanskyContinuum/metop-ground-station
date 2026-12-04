@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -24,6 +25,8 @@ class Rotor(Model):
     azimuth_max_deg: float = 300
     elevation_min_deg: float = Field(default=50, ge=0, le=180)
     elevation_max_deg: float = Field(default=180, ge=0, le=180)
+    # Beam elevation = mechanical rotor elevation + this signed mounting offset.
+    elevation_offset_deg: float = Field(default=0, ge=-90, le=90)
     clearance_azimuth_min_deg: float = Field(default=194, ge=0, lt=360)
     clearance_azimuth_max_deg: float = Field(default=210, gt=0, le=360)
     clearance_elevation_min_deg: float = Field(default=10, ge=0, le=180)
@@ -56,13 +59,17 @@ class Rotor(Model):
 
 
 class SDR(Model):
-    driver: str = "sdrplay"
+    driver: Literal["sdrplay", "hydrasdr"] = "sdrplay"
     center_frequency_hz: float = Field(default=1701300000, gt=0)
     sample_rate_hz: float = Field(default=5000000, gt=0)
     gain: float = 40
     agc: bool = False
     biastee: bool = False
     stall_timeout_sec: float = Field(default=5, gt=1, le=30)
+
+    @property
+    def label(self):
+        return "HydraSDR RFOne" if self.driver == "hydrasdr" else "SDRplay RSP1B"
 
 
 class SatDump(Model):
@@ -104,6 +111,13 @@ class TLE(Model):
     max_age_hours: float = Field(default=24, gt=0)
     url: str = "https://celestrak.org/NORAD/elements/gp.php?GROUP=weather&FORMAT=TLE"
     retry_seconds: float = Field(default=900, ge=60)
+    offline: bool = False
+    future_tolerance_hours: float = Field(default=6, ge=0, le=24)
+
+
+class Clock(Model):
+    trust_hours: float = Field(default=12, gt=0, le=24)
+    jump_tolerance_seconds: float = Field(default=2, gt=0, le=10)
 
 
 class Storage(Model):
@@ -139,6 +153,7 @@ class Config(Model):
     passes: Passes = Field(default_factory=Passes)
     tracking_limits: TrackingLimits = Field(default_factory=TrackingLimits)
     tle: TLE = Field(default_factory=TLE)
+    clock: Clock = Field(default_factory=Clock)
     storage: Storage = Field(default_factory=Storage)
     web: Web = Field(default_factory=Web)
     gt: GT = Field(default_factory=GT)
@@ -147,8 +162,8 @@ class Config(Model):
     @model_validator(mode="after")
     def validate_settings(self):
         ZoneInfo(self.station.timezone)
-        if self.sdr.driver != "sdrplay" or self.satdump.baseband_format != "cs16":
-            raise ValueError("Only SDRplay CS16 acquisition is supported")
+        if self.satdump.baseband_format != "cs16":
+            raise ValueError("Only CS16 acquisition is supported")
         from groundstation.orbit.horizon import HorizonMask
 
         HorizonMask(self.horizon_mask)

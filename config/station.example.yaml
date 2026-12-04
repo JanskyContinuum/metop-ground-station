@@ -5,12 +5,13 @@ station:
   altitude_m: 120
   timezone: Europe/Warsaw
 rotor:
-  host: "" # REQUIRED: discover the existing Pi Zero; do not guess its IP.
+  host: "10.42.0.2" # Operator-reported MetOp-Station rotor address, December 2026.
   port: 4533
   azimuth_min_deg: -180
   azimuth_max_deg: 300
   elevation_min_deg: 50 # Conservative collision clearance; verify swept paths.
   elevation_max_deg: 180
+  elevation_offset_deg: 0 # Beam = mechanical elevation + signed offset; set 25.64 for the standard dish mounting.
   # Additional mechanical limit from the station sign; never lowers the global floor.
   clearance_azimuth_min_deg: 194 # Strictly inside (194, 210), normalized azimuth.
   clearance_azimuth_max_deg: 210
@@ -29,16 +30,16 @@ horizon_mask:
   - [270, 30]
   - [270.1, 50]
 sdr:
-  driver: sdrplay
+  driver: sdrplay # sdrplay (RSP1B) or hydrasdr (RFOne); web selection lasts for the session.
   center_frequency_hz: 1701300000
   sample_rate_hz: 5000000
   gain: 40
   agc: false
-  biastee: false # Enable only if the installed RF chain needs SDR Bias-T power.
+  biastee: false # Requested during SDR use; switched off when receiver closes.
   stall_timeout_sec: 5
 satdump:
   executable: satdump
-  command_prefix: [pipeline] # Installed CLI may need [legacy] or []; see README.
+  command_prefix: [pipeline] # Must match the installed SatDump CLI; see local operator guide.
   pipeline: metop_ahrpt
   baseband_format: cs16
   image_glob: null # e.g. '**/AVHRR/**/avhrr_3_rgb*.png'
@@ -58,6 +59,11 @@ tle:
   max_age_hours: 24
   url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=weather&FORMAT=TLE'
   retry_seconds: 900
+  offline: false # true uses data/tle/weather.tle without attempting downloads.
+  future_tolerance_hours: 6 # Reject orbital epochs further into the future.
+clock:
+  trust_hours: 12 # NTP/browser verification holdover; does not survive process restart.
+  jump_tolerance_seconds: 2 # Unexpected wall-clock steps invalidate tracking readiness.
 storage:
   root: data
   work: work

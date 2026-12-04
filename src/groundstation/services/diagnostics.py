@@ -1,6 +1,7 @@
 import threading
 import uuid
 
+from groundstation.hardware.rotor import rotor_to_sky_elevation
 from groundstation.services.cleanup import check_space
 
 
@@ -21,7 +22,11 @@ class Diagnostics:
                 raise InterruptedError("Application is shutting down")
             if action in {"rotor", "position"}:
                 result = self.rotor.healthcheck()
-                self.status["rotor"] = f"Connected: az {result[0]:.1f}, el {result[1]:.1f}"
+                beam = rotor_to_sky_elevation(result[1], self.config.rotor)
+                self.status["rotor"] = (
+                    f"Connected: az {result[0]:.2f}, mechanical el {result[1]:.2f}, "
+                    f"beam el {beam:.2f} degrees"
+                )
                 return self.status["rotor"]
             if action == "park":
                 try:

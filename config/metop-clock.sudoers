@@ -1,0 +1,4 @@
+# Install as root-owned 0440 /etc/sudoers.d/metop-clock after visudo -cf validation.
+# No wildcard arguments, shell, arbitrary date command, or SETENV permission.
+# The script and all parent directories must be root-owned and not user-writable.
+knpa ALL=(root) NOPASSWD: NOSETENV: /usr/bin/python3 -I /usr/local/libexec/metop-set-time.py

@@ -1,8 +1,11 @@
+import logging
 import math
 import time
 from datetime import UTC, datetime
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 
 class SDRReceiver:
@@ -13,14 +16,26 @@ class SDRReceiver:
         self.device = None
         self.stream = None
         self.actual_rate = None
+        self.biastee_args = None
+        self.biastee_applied = None
 
     def __enter__(self):
         import SoapySDR
 
         self.api = SoapySDR
-        self.device = SoapySDR.Device(dict(driver=self.config.driver))
+        try:
+            self.device = SoapySDR.Device(dict(driver=self.config.driver))
+        except Exception as exc:
+            raise RuntimeError(
+                f"Cannot open {self.config.label} (driver={self.config.driver}); "
+                "check USB connection and the matching SoapySDR plugin"
+            ) from exc
         try:
             rx = SoapySDR.SOAPY_SDR_RX
+            if SoapySDR.SOAPY_SDR_CS16 not in self.device.getStreamFormats(rx, 0):
+                raise RuntimeError("Selected SDR driver does not support CS16")
+            self._discover_biastee(rx)
+            self._write_biastee(False)
             self.device.setSampleRate(rx, 0, self.config.sample_rate_hz)
             self.actual_rate = float(self.device.getSampleRate(rx, 0))
             if not math.isfinite(self.actual_rate) or self.actual_rate <= 0:
@@ -29,26 +44,43 @@ class SDRReceiver:
             self.device.setGainMode(rx, 0, self.config.agc)
             if not self.config.agc:
                 self.device.setGain(rx, 0, self.config.gain)
-            # SDRplay plugins differ in channel/global setting scope. Discover explicitly.
-            global_keys = {item.key for item in self.device.getSettingInfo()}
-            channel_keys = {item.key for item in self.device.getSettingInfo(rx, 0)}
-            value = str(self.config.biastee).lower()
-            if "biastee" in channel_keys:
-                self.device.writeSetting(rx, 0, "biastee", value)
-            elif "biastee" in global_keys:
-                self.device.writeSetting("biastee", value)
-            else:
-                raise RuntimeError(
-                    "Driver exposes no biastee setting; verify the installed Soapy plugin"
-                )
+            self._write_biastee(self.config.biastee)
             return self
         except Exception:
-            self.close()
+            try:
+                self.close()
+            except Exception:
+                log.exception("SDR cleanup failed after initialization error")
             raise
+
+    def _discover_biastee(self, rx):
+        global_keys = {item.key for item in self.device.getSettingInfo()}
+        channel_keys = {item.key for item in self.device.getSettingInfo(rx, 0)}
+        keys = ("biasT_ctrl", "biastee") if self.config.driver == "sdrplay" else ("biastee",)
+        for key in keys:
+            if key in channel_keys:
+                self.biastee_args = (rx, 0, key)
+                return
+            if key in global_keys:
+                self.biastee_args = (key,)
+                return
+        raise RuntimeError("Driver exposes no supported Bias-T setting; check the Soapy plugin")
+
+    def _write_biastee(self, enabled):
+        self.device.writeSetting(*self.biastee_args, str(enabled).lower())
+        reported = str(self.device.readSetting(*self.biastee_args)).strip().lower()
+        if reported not in ({"true", "1"} if enabled else {"false", "0"}):
+            raise RuntimeError("SDR driver did not confirm the requested Bias-T setting")
+        # Driver readback, not a physical voltage measurement.
+        self.biastee_applied = enabled
 
     def info(self):
         return dict(
             hardware=dict(self.device.getHardwareInfo()),
+            driver=self.config.driver,
+            receiver=self.config.label,
+            biastee_requested=self.config.biastee,
+            biastee_driver_readback=self.biastee_applied,
             requested_sample_rate_hz=self.config.sample_rate_hz,
             actual_sample_rate_hz=self.actual_rate,
         )
@@ -124,7 +156,17 @@ class SDRReceiver:
         try:
             self._close_stream()
         finally:
-            self.device = None
+            try:
+                if self.device is not None and self.biastee_args is not None:
+                    self._write_biastee(False)
+            finally:
+                self.device = None
+                self.biastee_args = None
 
-    def __exit__(self, *_):
-        self.close()
+    def __exit__(self, exc_type, *_):
+        try:
+            self.close()
+        except Exception:
+            if exc_type is None:
+                raise
+            log.exception("SDR cleanup/Bias-T shutdown failed; check the receiver")

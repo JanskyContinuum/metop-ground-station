@@ -22,7 +22,7 @@ gt = ["astropy>=6,<8"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-groundstation = ["web/templates/*.html", "web/static/*.css"]
+groundstation = ["web/templates/*.html", "web/static/*.css", "web/static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

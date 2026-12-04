@@ -1,10 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MetOp Ground Station</title><link rel="stylesheet" href="/static/style.css">
+<script src="/static/clock.js" defer></script>
 {% if page in ['dashboard', 'passes'] %}<meta http-equiv="refresh" content="10">{% endif %}
 </head><body><header><a class="brand" href="/">METOP <span>Ground Station</span></a>
 <nav>{% for href,label in [('/', 'Dashboard'),('/passes','Passes'),('/gallery','Gallery'),('/hardware','Hardware')] %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</nav></header>
 <main>{% if config.mock %}<aside class="notice">MOCK MODE · Simulated hardware, passes and images. No RF reception.</aside>{% endif %}
+<aside class="{{ 'notice' if clock.trusted else 'error' }}" id="clock-panel">
+<strong>Station time (UTC): <span id="station-time">{{ clock.utc }}</span></strong>
+<p id="clock-status">{{ clock.source or 'Unverified' }} · {{ clock.reason }}</p>
+{% if not config.mock %}<form id="clock-sync" method="post" action="/time/synchronize">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="unix_ms"><input type="hidden" name="challenge">
+<button {% if status.active %}disabled{% endif %}>Synchronize time with browser</button>
+</form><p>Uses your computer's clock, without Internet. Check its time first. Active observations must finish; synchronization clears queued passes.</p>
+<noscript>JavaScript is required to send the browser clock.</noscript>{% endif %}
+<p id="clock-client-error" role="alert"></p></aside>
 {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% block content %}{% endblock %}</main>

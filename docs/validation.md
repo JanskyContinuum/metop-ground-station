@@ -1,5 +1,39 @@
 # Validation record
 
+## 2026-12-04: receiver selection, offset pointing, offline clock and TLE
+
+Validated on Windows using the repository-local Python test environment:
+
+| Check | Result |
+| --- | --- |
+| Full pytest suite with isolated temporary directory | 139 passed |
+| Ruff | Passed |
+| Node syntax check of `web/static/clock.js` | Passed |
+| Git whitespace check | Passed |
+
+The existing Starlette/httpx deprecation warning remains. Tests cover HydraSDR
+and SDRplay selection, both Bias-T setting scopes, readback refusal, power-off
+cleanup after acquisition errors, idle-only web configuration, sky/mechanical
+coordinate conversion, unchanged parking, and G/T pointing/readback. Signed offsets default to zero; web edits, busy-state refusal, queue invalidation and mechanical parking were also verified.
+
+Clock tests use fake wall/monotonic clocks and fake privileged subprocesses.
+They cover NTP and browser trust, offline holdover, expiry, clock steps, malformed
+timestamps, single-use challenge expiry/replay, CSRF, missing helper permissions,
+readback mismatch, synchronization refusal during observation, selection clearing,
+start-time guards, cancellation of active preposition waits, and the time panel.
+TLE tests cover offline-only operation and epoch-based rejection independent of
+file modification time. The developer computer's clock was not changed.
+
+No live HydraSDR/RSP1B, MD-02, Raspberry Pi, physical Bias-T voltage or dish
+calibration was tested. The sudoers fragment and root-owned helper have not been
+installed on KNPA; `visudo` validation and live clock readback remain on-station
+acceptance steps. Network addresses and deployment details are operator-reported,
+not evidence of a complete application run. Network/service configuration was
+not modified. See [time setup](time-and-offline.md) and
+[receiver integration](receivers.md).
+
+## Original refactor validation
+
 Completed 2026-09-30 on Windows with Python 3.12 in a repository-local virtual
 environment. No real rotor, SDRplay, Raspberry Pi or SatDump executable was
 available. This record distinguishes software validation from hardware acceptance.

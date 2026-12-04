@@ -5,7 +5,7 @@ Laptop browser -- HTTP --> Raspberry Pi 5 (one manually started Python process)
                               |-- FastAPI + Jinja2 + plain CSS
                               |-- in-memory selections + scheduler thread
                               |-- PyOrbital + validated CelesTrak file cache
-                              |-- local SoapySDR --> USB SDRplay RSP1B
+                              |-- local SoapySDR --> USB RSP1B or HydraSDR RFOne
                               |-- local SatDump child process
                               |-- local work files --> AVHRR filesystem gallery
                               `-- TCP 4533 --> Pi Zero / rotctld --> UART / MD-02 / SPX-02
@@ -14,6 +14,33 @@ Laptop browser -- HTTP --> Raspberry Pi 5 (one manually started Python process)
 No database, accounts, SSH controller, separate worker service, frontend build,
 or network provisioning. Imports never open hardware. Configuration is validated
 before starting; native SoapySDR and optional Astropy load only when needed.
+
+The web receiver selector updates the session's validated SDR settings while
+holding the hardware lock and scheduler mutex. Active observations reject
+changes; queued observations use the next selected settings. Changing settings
+does not touch hardware or rewrite station.yaml. CLI tools load their own YAML
+settings. Bias-T is set and read back at acquisition startup and switched off
+on receiver release. Missing settings, unavailable selected devices, or unsupported
+CS16 streams fail explicitly; there is no fallback to another attached receiver.
+
+Orbital positions, horizon masks, and pass start/stop thresholds use sky
+coordinates. The signed antenna offset converts sky elevation to mechanical
+elevation before mechanical validation and commands, including prepositioning
+and G/T solar pointing. Raw position reads, parking and jogs remain mechanical.
+The default offset is 0°. A configured signed offset does not lower any existing mechanical limits.
+
+StationClock checks OS NTP status without changing services and tracks bounded
+browser/NTP verification with a monotonic timer. Unknown or expired time blocks
+prediction and scheduling; execution and active tracking recheck trust. Browser
+synchronization uses CSRF, a short-lived single-use challenge, the hardware lock
+and a fixed sudo helper command. The root-owned helper lives outside the writable
+checkout, imports only the standard library in isolated mode, and accepts only
+a bounded numeric timestamp. The web server remains unprivileged.
+
+TLE fallback is available offline, but only elements within the epoch-age policy
+enter prediction or execution. Clock synchronization clears selected passes and
+refreshes from local data without a download. NTP settings, NetworkManager,
+Ethernet, Wi-Fi and the rotor controller remain outside application ownership.
 
 ## Lifetime and concurrency
 

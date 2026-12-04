@@ -4,6 +4,16 @@ import threading
 import time
 
 
+def sky_to_rotor_elevation(elevation, config):
+    if not math.isfinite(elevation) or not 0 <= elevation <= 90:
+        raise ValueError("Sky elevation must be within 0..90 degrees")
+    return elevation - config.elevation_offset_deg
+
+
+def rotor_to_sky_elevation(elevation, config):
+    return elevation + config.elevation_offset_deg
+
+
 def validate_elevation(azimuth, elevation, config):
     if not math.isfinite(azimuth) or not math.isfinite(elevation):
         raise ValueError("Non-finite rotor position")
@@ -74,6 +84,14 @@ class RotorController:
         with self.mutex:
             if self._request("S") != ["RPRT 0"]:
                 raise RuntimeError("rotctld STOP was not acknowledged")
+
+    def set_sky_position(self, azimuth, elevation):
+        """Point the RF beam; set_position and park remain mechanical coordinates."""
+        return self.set_position(azimuth, sky_to_rotor_elevation(elevation, self.config))
+
+    def get_sky_position(self):
+        azimuth, elevation = self.get_position()
+        return azimuth, rotor_to_sky_elevation(elevation, self.config)
 
     def park(self):
         return self.set_position(self.config.park_azimuth_deg, self.config.park_elevation_deg)

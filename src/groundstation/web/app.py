@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from groundstation.config import load_config
+from groundstation.orbit.passes import utcnow
 from groundstation.services.gallery import scan_gallery
 from groundstation.services.runtime import Runtime
 
@@ -63,6 +64,7 @@ def create_app(config=None):
 
     def render(request, page):
         status = runtime.scheduler.snapshot()
+        clock_status = runtime.clock.snapshot()
         images = scan_gallery(config.gallery_dir)
         selected_ids = {p.id for p in status["selected"]}
         if status["active"]:
@@ -87,6 +89,9 @@ def create_app(config=None):
                 tle_warning=runtime.tle.warning,
                 prediction_error=runtime.prediction_error,
                 hardware=runtime.diagnostics.status,
+                clock=clock_status,
+                tle_source=runtime.tle.source,
+                tle_records=runtime.tle.status(utcnow() if clock_status["trusted"] else None),
                 free_gb=shutil.disk_usage(config.work_dir).free / 1e9,
                 message=request.query_params.get("message"),
                 error=request.query_params.get("error"),
@@ -140,6 +145,54 @@ def create_app(config=None):
     @app.post("/passes/{identifier}/cancel")
     def cancel(identifier: str):
         return redirect("/passes", lambda: runtime.scheduler.cancel(identifier))
+
+    @app.post("/receiver/settings")
+    async def receiver_settings(request: Request):
+        fields = parse_qs((await request.body()).decode("utf-8"))
+
+        def action():
+            if fields.get("biastee", ["false"]) not in (["true"], ["false"]):
+                raise ValueError("Invalid Bias-T selection")
+            driver = fields.get("driver", [""])
+            if len(driver) != 1:
+                raise ValueError("Select one receiver")
+            return runtime.configure_receiver(driver[0], fields.get("biastee") == ["true"])
+
+        return await run_in_threadpool(redirect, "/hardware", action)
+
+    @app.post("/antenna/offset")
+    async def antenna_offset(request: Request):
+        fields = parse_qs((await request.body()).decode("utf-8"))
+
+        def action():
+            values = fields.get("elevation_offset_deg", [])
+            if len(values) != 1:
+                raise ValueError("Enter one signed elevation offset")
+            return runtime.configure_offset(values[0])
+
+        return await run_in_threadpool(redirect, "/hardware", action)
+
+    @app.get("/api/time")
+    def station_time():
+        return runtime.clock.snapshot()
+
+    @app.get("/api/time/challenge")
+    def time_challenge():
+        try:
+            return {"challenge": runtime.clock.challenge()}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/time/synchronize")
+    async def synchronize_time(request: Request):
+        fields = parse_qs((await request.body()).decode("utf-8"))
+
+        def action():
+            if len(fields.get("unix_ms", [])) != 1 or len(fields.get("challenge", [])) != 1:
+                raise ValueError("A fresh browser timestamp and challenge are required")
+            return runtime.synchronize_time(fields["unix_ms"][0], fields["challenge"][0])
+
+        return await run_in_threadpool(redirect, "/hardware", action)
 
     @app.post("/hardware/{action}")
     def hardware_action(action: str):
@@ -201,6 +254,11 @@ def create_app(config=None):
             active_mode=snapshot["active"].mode if snapshot["active"] else None,
             selected_modes={p.id: p.mode for p in snapshot["selected"]},
             simulated=config.mock,
+            receiver=config.sdr.label,
+            sdr_driver=config.sdr.driver,
+            biastee_requested=config.sdr.biastee,
+            antenna_elevation_offset_deg=config.rotor.elevation_offset_deg,
+            clock=runtime.clock.snapshot(),
         )
 
     return app

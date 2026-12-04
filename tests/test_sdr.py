@@ -13,6 +13,7 @@ class Device:
         self.code = code
         self.calls = []
         self.closed = False
+        self.biastee = "false"
 
     def setSampleRate(self, *args):
         self.calls.append(("rate", args[-1]))
@@ -34,6 +35,13 @@ class Device:
 
     def writeSetting(self, *args):
         self.calls.append(("biastee", args[-1]))
+        self.biastee = args[-1]
+
+    def readSetting(self, *args):
+        return self.biastee
+
+    def getStreamFormats(self, *args):
+        return ["CS16"]
 
     def getHardwareInfo(self):
         return {"model": "test"}
@@ -106,3 +114,96 @@ def test_power_integrates_without_integer_overflow(config, monkeypatch):
         receiver, "chunks", lambda *args: iter([np.array([16000, 16000] * 4, dtype=np.int16)])
     )
     assert receiver.mean_power(1, threading.Event()) == pytest.approx(2 * (16000 / 32768) ** 2)
+
+
+@pytest.mark.parametrize(
+    "driver,key,channel",
+    [
+        ("sdrplay", "biasT_ctrl", True),
+        ("sdrplay", "biasT_ctrl", False),
+        ("sdrplay", "biastee", False),
+        ("hydrasdr", "biastee", False),
+    ],
+)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_receiver_driver_and_biastee_lifecycle(
+    config, monkeypatch, tmp_path, driver, key, channel, enabled
+):
+    device = Device()
+    config.sdr.driver, config.sdr.biastee = driver, enabled
+    selections, writes = [], []
+    device.getSettingInfo = lambda *args: (
+        [SimpleNamespace(key=key)] if bool(args) == channel else []
+    )
+    original_write = device.writeSetting
+
+    def write(*args):
+        writes.append(args)
+        original_write(*args)
+
+    device.writeSetting = write
+    install(monkeypatch, device)
+
+    def create(selection):
+        selections.append(selection)
+        return device
+
+    sys.modules["SoapySDR"].Device = create
+    with SDRReceiver(config.sdr) as receiver:
+        assert receiver.info()["driver"] == driver
+        assert receiver.info()["biastee_driver_readback"] is enabled
+        receiver.record(tmp_path / "capture.cs16", 0.001, threading.Event())
+    assert selections == [{"driver": driver}]
+    scope = (0, 0, key) if channel else (key,)
+    assert writes == [(*scope, "false"), (*scope, str(enabled).lower()), (*scope, "false")]
+    assert device.closed
+
+
+def test_biastee_disabled_on_recording_failure(config, monkeypatch, tmp_path):
+    device = Device(-4)
+    install(monkeypatch, device)
+    config.sdr.biastee = True
+    with pytest.raises(RuntimeError, match="data loss"):
+        with SDRReceiver(config.sdr) as receiver:
+            receiver.record(tmp_path / "failed.cs16", 1, threading.Event())
+    assert device.biastee == "false" and device.closed
+
+
+def test_biastee_write_must_be_confirmed(config, monkeypatch):
+    device = Device()
+    install(monkeypatch, device)
+    device.readSetting = lambda *args: "false"
+    config.sdr.biastee = True
+    receiver = SDRReceiver(config.sdr)
+    with pytest.raises(RuntimeError, match="did not confirm"):
+        receiver.__enter__()
+    assert receiver.device is None and device.biastee == "false"
+
+
+def test_missing_biastee_and_cs16_fail_before_stream(config, monkeypatch):
+    device = Device()
+    install(monkeypatch, device)
+    device.getSettingInfo = lambda *args: []
+    with pytest.raises(RuntimeError, match="Bias-T"):
+        with SDRReceiver(config.sdr):
+            pytest.fail("Unsupported setting accepted")
+    device.getStreamFormats = lambda *args: ["CF32"]
+    with pytest.raises(RuntimeError, match="CS16"):
+        with SDRReceiver(config.sdr):
+            pytest.fail("Unsupported stream accepted")
+
+
+def test_selected_receiver_unavailable_never_falls_back(config, monkeypatch):
+    config.sdr.driver = "hydrasdr"
+    install(monkeypatch, Device())
+    selections = []
+
+    def unavailable(args):
+        selections.append(args)
+        raise RuntimeError("device absent")
+
+    sys.modules["SoapySDR"].Device = unavailable
+    with pytest.raises(RuntimeError, match="HydraSDR RFOne"):
+        with SDRReceiver(config.sdr):
+            pass
+    assert selections == [{"driver": "hydrasdr"}]

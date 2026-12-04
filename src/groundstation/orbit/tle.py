@@ -55,6 +55,7 @@ class TLEManager:
         self.fetch = fetch or self._fetch
         self.records = {}
         self.warning = None
+        self.source = "No TLE loaded"
         self.last_attempt = -float("inf")
         self.lock = threading.Lock()
 
@@ -67,9 +68,51 @@ class TLEManager:
     def age_hours(self):
         if not self.path.exists():
             return None
-        return max(0, (time.time() - self.path.stat().st_mtime) / 3600)
+        return (time.time() - self.path.stat().st_mtime) / 3600
 
-    def load(self, force=False):
+    def validate_epoch(self, epoch, now):
+        age = (now - epoch).total_seconds() / 3600
+        if age > self.config.max_age_hours:
+            raise ValueError(
+                f"TLE epoch is {age:.1f} h old (limit {self.config.max_age_hours:g} h)"
+            )
+        if age < -self.config.future_tolerance_hours:
+            raise ValueError("TLE epoch is too far in the future; check station time and TLE")
+        return age
+
+    def usable_records(self, now):
+        valid, rejected = {}, []
+        for name, record in self.records.items():
+            try:
+                self.validate_epoch(record.epoch, now)
+                valid[name] = record
+            except ValueError as exc:
+                rejected.append(f"{name}: {exc}")
+        return valid, rejected
+
+    def status(self, now=None):
+        result = []
+        for name, record in self.records.items():
+            age, usable, reason = None, False, "Verify system time first"
+            if now is not None:
+                age = (now - record.epoch).total_seconds() / 3600
+                try:
+                    self.validate_epoch(record.epoch, now)
+                    usable, reason = True, "Usable"
+                except ValueError as exc:
+                    reason = str(exc)
+            result.append(
+                dict(
+                    name=name,
+                    epoch=record.epoch.isoformat(),
+                    age_hours=age,
+                    usable=usable,
+                    reason=reason,
+                )
+            )
+        return result
+
+    def load(self, force=False, offline=False):
         with self.lock:
             old = self.records
             cache_valid = False
@@ -80,16 +123,24 @@ class TLEManager:
                 except (ValueError, OSError) as exc:
                     self.warning = f"Invalid TLE cache: {exc}"
             age = self.age_hours()
+            if offline or self.config.offline:
+                self.records = old
+                self.source = "Local TLE cache (offline)" if old else "No local TLE available"
+                if cache_valid:
+                    self.warning = None
+                return old
             if (
                 old
                 and cache_valid
                 and age is not None
-                and age < self.config.max_age_hours
+                and 0 <= age < self.config.max_age_hours
                 and not force
             ):
                 self.records = old
+                self.source = "Local TLE cache"
                 return old
             if time.monotonic() - self.last_attempt < self.config.retry_seconds:
+                self.records = old
                 return old
             self.last_attempt = time.monotonic()
             try:
@@ -103,8 +154,12 @@ class TLEManager:
                     os.fsync(stream.fileno())
                 temp.replace(self.path)
                 self.records, self.warning = new, None
+                self.source = "CelesTrak download (cached locally)"
             except (httpx.HTTPError, OSError, ValueError) as exc:
                 self.records = old
+                self.source = (
+                    "Local TLE fallback (download unavailable)" if old else "No TLE available"
+                )
                 self.warning = f"TLE refresh failed; {'using previous cache' if old else 'no passes available'}: {exc}"
                 log.warning(self.warning)
             return self.records

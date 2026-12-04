@@ -11,7 +11,7 @@ log = logging.getLogger(__name__)
 class Scheduler:
     """Volatile selections; one loop and at most one active observation."""
 
-    def __init__(self, observation, preposition_seconds):
+    def __init__(self, observation, preposition_seconds, readiness_check=None):
         self.observation = observation
         self.preposition_seconds = preposition_seconds
         self.selected = {}
@@ -23,6 +23,7 @@ class Scheduler:
         self.error = None
         self.thread = None
         self.halted = False
+        self.readiness_check = readiness_check
 
     def interval(self, item):
         start, end = item.recording_window
@@ -35,6 +36,8 @@ class Scheduler:
         with self.mutex:
             if self.halted:
                 raise ValueError("Station stopped; resume scheduling explicitly first")
+            if self.readiness_check:
+                self.readiness_check(item)
             if item.recording_window[1] <= utcnow():
                 raise ValueError("Pass usable interval has already ended")
             start, end = self.interval(item)
@@ -95,6 +98,14 @@ class Scheduler:
         with self.mutex:
             if self.halted or self.active or self.shutdown_event.is_set():
                 return
+            # Recheck at execution time: clock trust or a pinned TLE may have expired.
+            if self.selected and self.readiness_check:
+                item = min(self.selected.values(), key=lambda p: self.interval(p)[0])
+                try:
+                    self.readiness_check(item)
+                except ValueError as exc:
+                    self.state, self.error = "BLOCKED", str(exc)
+                    return
             for key, item in list(self.selected.items()):
                 if item.recording_window[1] <= now:
                     del self.selected[key]

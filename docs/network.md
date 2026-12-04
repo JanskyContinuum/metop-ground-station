@@ -1,61 +1,69 @@
-# Existing station network (preserved)
+# Station network
 
-This topology was already configured in the supplied engineering report,
-sections 5 and 6. The application does not configure this network.
+This records the operator's December 2026 configuration. Wi-Fi and SSH
+communication between the two Raspberry Pis have been confirmed by the operator.
+Persistence after a reboot and a complete live application run remain unverified.
+The application does not modify NetworkManager, UART, MD-02 or rotctld settings.
+
+## Topology
 
 ```text
-Internet / building LAN
-        |
-  Ethernet + PoE
-        |
-  Pi 5 "antena" ----- local USB ----- SDRplay RSP1B
-        |
-  wlan0: existing NetworkManager Wi-Fi AP
-  ipv4.method shared; historical address 10.42.0.1
-        |
-  Pi Zero "rotor": Wi-Fi client
-        |
-  existing rotctld, TCP 4533
-        |
-       UART
-        |
-       MD-02 -> SPX-02
+Laptop -- laboratory Ethernet or MetOp-Station Wi-Fi --> KNPA
+                                                        |-- eth0: DHCP / PoE
+                                                        |-- wlan0: 10.42.0.1/24
+                                                        |-- USB: RSP1B or HydraSDR
+                                                        |
+                                                  Wi-Fi / TCP 4533
+                                                        |
+                                                  rotor: 10.42.0.2
+                                                        |-- rotctld
+                                                        |-- UART
+                                                        `-- MD-02 / SPX-02
 ```
 
-The laptop accesses the Pi 5 Ethernet/LAN address using HTTP. It does not execute
-SSH recording commands. The Pi 5 reaches the rotor over the already configured
-dedicated wireless network. The report describes the existing rotctld service on
-the Pi Zero; this application neither installs nor modifies it.
+## Central computer: KNPA
 
-Historical addresses conflict: the report names `10.142.0.147`, while later code
-uses `10.42.0.147`, and early tests used a different private subnet. The first is
-inconsistent with the reported `10.42.0.1` AP network. None is assumed to be the
-current client address. Configure `rotor.host` only after verification.
+| Setting | Operator-reported value |
+| --- | --- |
+| Hostname / account | `KNPA` / `knpa` |
+| OS / network manager | Debian 13 Trixie / NetworkManager |
+| AP profile / SSID | `MetOp-AP` / `MetOp-Station` |
+| WLAN address | `10.42.0.1/24` |
+| Radio / security | 2.4 GHz, channel 1, WPA2-PSK/CCMP |
+| IPv4 mode / DHCP pool | `shared` / `10.42.0.10–10.42.0.254` |
+| AP startup | Configured to autoconnect at boot; reboot verification pending |
+| Ethernet | Independent DHCP connection to the laboratory network |
 
-## Non-destructive verification on the real Pi
+## Rotor computer
 
-```bash
-hostname -I
-ip addr
-ip neigh
-nmcli connection show
-nmcli device
-ping -c 3 <rotor-host>
-nc -vz <rotor-host> 4533
-```
+| Setting | Operator-reported value |
+| --- | --- |
+| Board | Raspberry Pi Zero W Rev 1.1 |
+| Hostname / account | `rotor` / `pi` |
+| Connection profile / SSID | `MetOp-Rotor` / `MetOp-Station` |
+| Static address | `10.42.0.2/24` (outside the AP DHCP pool) |
+| Gateway / DNS | `10.42.0.1` |
+| Autoconnect / priority | Enabled / 100 |
+| BCM43430/1 firmware | `7.45.98.125` (Infineon) |
+| Rotor service | `rotctld`, TCP 4533 |
 
-On the Pi Zero, if the existing service name is known:
+The original `rotor_do_anteny` profile for `Kolo Naukowe Projektowania Anten`
+is retained with priority 0. Existing rotctld, UART and MD-02 settings were
+preserved during the network work.
 
-```bash
-systemctl status <existing-rotctld-service>
-```
+## Application access and deployment
 
-Confirm Pi 5 Ethernet reachability from the laptop, wlan0/AP address, Pi Zero's
-actual address and TCP port, then use the application's read-only rotor test.
-Do not infer the UART path or Hamlib device/model parameters from obsolete USB
-test scripts. Verify the existing setup with the station owner. No MD-02 COM1,
-NetworkManager, boot or systemd settings are modified here.
+On the station Wi-Fi, the panel is at `http://10.42.0.1:8000` while the application
+is running. The application connects to `10.42.0.2:4533` for rotor control.
+The laptop can also access KNPA using its laboratory Ethernet address.
 
-The historical report contains a Wi-Fi PSK. It stays outside this public
-repository. If documenting credentials locally, use `<WIFI_PASSWORD>` in any
-shareable example. Avoid diagnostic commands that print saved secrets.
+The repository is cloned at `/home/knpa/metop-ground-station` on branch
+`refactor/web-ground-station`. The operator reports Python 3.13 in `.venv`,
+installed Python dependencies, and a local `config/station.yaml` containing the
+rotor address. Native SDR drivers, live application operation, and reboot
+persistence require separate verification. Installing Python dependencies alone
+does not install SoapySDR or either receiver's native libraries.
+
+SSH access on the station network uses `knpa@10.42.0.1` and `pi@10.42.0.2`.
+The web application does not use SSH to record or control hardware. Credentials
+are intentionally absent from this document.
