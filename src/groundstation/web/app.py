@@ -50,9 +50,14 @@ def create_app(config=None):
     async def mutation_guard(request: Request, call_next):
         if request.method == "POST":
             # No accounts; a per-process form token prevents cross-site drive-by hardware actions.
-            body = await request.body()
-            if len(body) > 4096:
-                return HTMLResponse("Form too large", status_code=413)
+            limit = 1024 * 1024 if request.url.path == "/tle/import" else 4096
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > limit:
+                    return HTMLResponse("Form too large", status_code=413)
+                body.extend(chunk)
+            # Cache the bounded body for Starlette's downstream request replay.
+            request._body = bytes(body)
             fields = parse_qs(body.decode("utf-8", errors="replace"))
             supplied = fields.get("csrf", [""])[0]
             if not secrets.compare_digest(supplied, app.state.csrf):
@@ -145,6 +150,18 @@ def create_app(config=None):
     @app.post("/passes/{identifier}/cancel")
     def cancel(identifier: str):
         return redirect("/passes", lambda: runtime.scheduler.cancel(identifier))
+
+    @app.post("/tle/import")
+    async def import_tle(request: Request):
+        fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+
+        def action():
+            values = fields.get("tle_text", [])
+            if len(values) != 1:
+                raise ValueError("Choose a TLE file or paste one TLE text")
+            return runtime.import_tle(values[0])
+
+        return await run_in_threadpool(redirect, "/passes", action)
 
     @app.post("/receiver/settings")
     async def receiver_settings(request: Request):

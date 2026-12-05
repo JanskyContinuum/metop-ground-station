@@ -10,6 +10,7 @@ import httpx
 from pyorbital.tlefile import Tle
 
 log = logging.getLogger(__name__)
+MAX_IMPORT_BYTES = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,7 @@ class Elements:
 
 
 def parse_tle(text: str) -> dict[str, Elements]:
-    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    lines = [line.rstrip() for line in text.lstrip("\ufeff").splitlines() if line.strip()]
     if not lines or len(lines) % 3:
         raise ValueError("Expected named three-line TLE records")
     records = {}
@@ -69,6 +70,30 @@ class TLEManager:
         if not self.path.exists():
             return None
         return (time.time() - self.path.stat().st_mtime) / 3600
+
+    def _write_cache(self, text):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".tmp")
+        try:
+            with temp.open("w", encoding="utf-8") as stream:
+                stream.write(text)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temp.replace(self.path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def import_text(self, text, satellites):
+        if len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
+            raise ValueError("TLE text exceeds the 256 KiB limit")
+        records = parse_tle(text)
+        if not any(name.upper() in records for name in satellites):
+            raise ValueError("No configured satellite found in the TLE text")
+        with self.lock:
+            self._write_cache(text.lstrip("\ufeff"))
+            self.records, self.warning = records, None
+            self.source = "Operator import (cached locally)"
+        return len(records)
 
     def validate_epoch(self, epoch, now):
         age = (now - epoch).total_seconds() / 3600
@@ -146,13 +171,7 @@ class TLEManager:
             try:
                 text = self.fetch(self.config.url)
                 new = parse_tle(text)
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                temp = self.path.with_suffix(".tmp")
-                with temp.open("w", encoding="utf-8") as stream:
-                    stream.write(text)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                temp.replace(self.path)
+                self._write_cache(text)
                 self.records, self.warning = new, None
                 self.source = "CelesTrak download (cached locally)"
             except (httpx.HTTPError, OSError, ValueError) as exc:

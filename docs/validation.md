@@ -1,5 +1,19 @@
 # Validation record
 
+## 2026-12-05: offline TLE import from the web panel
+
+Full pytest suite: **148 passed**, with the existing Starlette/httpx deprecation
+warning. Ruff passed. Node checks exercised file selection, oversized-file
+rejection, invalid UTF-8 and cancelled selection using a simulated DOM.
+
+Tests cover persistent BOM/CRLF imports, cache preservation on invalid input and
+write failure, configured-satellite validation, CSRF, bounded request/text sizes,
+queue clearing, active-observation refusal, offline prediction, unverified clock
+handling, stale-epoch exclusion and retained CelesTrak download capability.
+The initial test run hit a Windows path-length error caused by a generated test
+identifier; explicit short identifiers resolved it before the successful run.
+No live browser-to-KNPA transfer or physical hardware operation was performed.
+
 ## 2026-12-04: receiver selection, offset pointing, offline clock and TLE
 
 Validated on Windows using the repository-local Python test environment:

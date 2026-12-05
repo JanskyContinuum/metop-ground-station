@@ -83,3 +83,47 @@ def test_configured_offline_mode_never_fetches(config, tle_text):
     manager.path.write_text(tle_text)
     assert len(manager.load(force=True)) == 2
     assert "offline" in manager.source
+
+
+def test_import_persists_bom_crlf_and_preserves_automatic_download(config, tle_text):
+    calls = []
+    manager = TLEManager(config.tle, config.storage.root, lambda url: calls.append(url) or tle_text)
+    assert manager.import_text("\ufeff" + tle_text.replace("\n", "\r\n"), ["METOP-C"]) == 2
+    assert not calls and not config.tle.offline
+    restarted = TLEManager(config.tle, config.storage.root)
+    assert len(restarted.load(offline=True)) == 2
+    manager.load(force=True)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "invalid", ["", "broken", "x" * (256 * 1024 + 1)], ids=["empty", "broken", "oversized"]
+)
+def test_import_invalid_preserves_cache(config, tle_text, invalid):
+    manager = TLEManager(config.tle, config.storage.root)
+    manager.import_text(tle_text, ["METOP-C"])
+    original = manager.path.read_bytes()
+    with pytest.raises(ValueError):
+        manager.import_text(invalid, ["METOP-C"])
+    assert manager.path.read_bytes() == original
+    assert len(manager.records) == 2
+
+
+def test_import_unrelated_and_write_failure_preserve_cache(config, tle_text, monkeypatch):
+    from pathlib import Path
+
+    manager = TLEManager(config.tle, config.storage.root)
+    manager.import_text(tle_text, ["METOP-C"])
+    original = manager.path.read_bytes()
+    with pytest.raises(ValueError, match="configured satellite"):
+        manager.import_text(tle_text, ["UNKNOWN"])
+
+    def fail(*args):
+        raise OSError("disk failure")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(OSError, match="disk failure"):
+        manager.import_text(tle_text, ["METOP-C"])
+    assert manager.path.read_bytes() == original
+    assert len(manager.records) == 2
+    assert not manager.path.with_suffix(".tmp").exists()

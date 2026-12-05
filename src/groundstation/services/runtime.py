@@ -85,6 +85,25 @@ class Runtime:
         self.refresh(local_only=True)
         return "System time synchronized with browser; selections cleared and local TLE rechecked"
 
+    def import_tle(self, text):
+        with self.lock.hold("TLE import"):
+            with self.refresh_lock:
+                with self.scheduler.mutex:
+                    if self.scheduler.active:
+                        raise ValueError(
+                            "Wait for the active observation to finish before importing TLE"
+                        )
+                    count = self.tle.import_text(text, self.config.passes.satellites)
+                    self.scheduler.selected.clear()
+                    self.passes = []
+                    self.scheduler.state = "IDLE"
+                    self.scheduler.error = None
+        self.refresh(local_only=True)
+        return (
+            f"Imported {count} TLE records; queued passes cleared. "
+            "Local predictions refreshed. Check epoch ages and clock status before selecting passes."
+        )
+
     def monitor_clock(self):
         self.clock.refresh()
         if not self.clock.snapshot()["trusted"]:

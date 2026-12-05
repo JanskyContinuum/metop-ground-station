@@ -89,15 +89,34 @@ location again. The application must never own that installed file.
 
 The cache is `<storage.root>/tle/weather.tle` (normally `data/tle/weather.tle`).
 It contains named three-line records: satellite name, line 1 and line 2. A local
-copy can be supplied before starting the application, using fresh MetOp-B/C
-records obtained while Internet access is available. The file is validated for
-structure, satellite identifiers, orbital fields and checksums.
+copy can be imported directly from **Passes → Import local TLE**. Choose the
+weather file saved on the operator computer, review its contents, then click
+**Import TLE and recalculate**. Alternatively, paste the text and submit the same
+form. File selection requires JavaScript; pasting also works without it. Neither
+method requires SSH, SCP or Internet access on KNPA. UTF-8 files (including BOM
+and Windows line endings) up to 256 KiB are accepted.
+
+The entire text is validated for structure, satellite identifiers, orbital fields
+and checksums, and must contain at least one configured satellite. Invalid input
+or a failed write preserves the previous cache and queued passes. Successful
+import atomically replaces the persistent cache, clears queued selections, and
+recalculates predictions locally. Import is refused during active observations
+or hardware operations. The Passes page no longer reloads automatically, so file
+contents and pasted text remain available for editing; use **Reload predictions
+and status** when needed.
+
+Structurally valid old TLE can be stored, but age checks still exclude expired
+records from prediction and tracking. Import is also available before clock
+verification; synchronize time before evaluating ages or selecting passes.
 
 With `tle.offline: true`, no downloads are attempted, even by the refresh button.
 With the default `false`, the application refreshes when needed and falls back
 to the validated local cache after network errors. A failed download never
 replaces a valid cache. Clock synchronization itself always refreshes from the
-local cache first.
+local cache first. Import does not enable offline mode or disable automatic
+CelesTrak downloads. **Refresh from CelesTrak** requests an online refresh
+(subject to the existing retry interval and clock verification). Automatic
+refresh resumes when the cache needs updating and connectivity is available.
 
 The Passes page shows the data source, each orbital epoch, its age, and rejection
 reason. Age is calculated from the TLE epoch against verified station time,

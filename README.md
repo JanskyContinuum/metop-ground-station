@@ -149,6 +149,9 @@ holdover, expires after a process restart, and is invalidated by unexpected
 clock steps. Synchronization requires idle hardware and clears queued passes
 before rebuilding predictions.
 
+The web panel accepts weather TLE files from the operator's computer and pasted
+TLE text, allowing orbital data updates without SSH or SCP. Imports are validated
+and stored atomically; automatic CelesTrak retrieval remains available online.
 Validated TLE files are retained locally and remain usable offline within their
 configured epoch-age limit. The Passes page shows their source, epoch and age.
 Stale or implausibly future elements are excluded from prediction and checked
